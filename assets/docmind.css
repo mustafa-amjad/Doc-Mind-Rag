@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Saira:wght@400;500&family=Red+Hat+Text:wght@400;500&display=swap"); /* Jarvis voice view */
 /* DocMind "Evidence Log": page structure on top of the theme in .streamlit/config.toml.
    Selectors target keyed containers (.st-key-<key>) so they don't depend on Streamlit internals. */
 :root {
@@ -44,7 +45,7 @@
 /* ---------- sidebar: chats ---------- */
 .side-label { margin: 16px 0 2px 10px; font-size: 12px; font-weight: 500; color: var(--ev-side-muted); }
 .st-key-chat_list { gap: 1px; }
-[data-testid="stSidebar"] [class*="st-key-row_"] { overflow-x: hidden !important; border-radius: 6px; padding: 0 2px; min-height: 36px; transition: background-color 0.15s ease; }
+[data-testid="stSidebar"] [class*="st-key-row_"] { overflow-x: hidden !important; border-radius: 10px; padding: 0 2px; min-height: 36px; transition: background-color 0.15s ease; }
 [data-testid="stSidebar"] [class*="st-key-row_"]:hover { background: rgba(255, 255, 255, 0.06); }
 [data-testid="stSidebar"] [class*="st-key-row_"][class*="_on"] { background: var(--ev-side-active); }
 [data-testid="stSidebar"] [class*="st-key-row_"] [data-testid^="stBaseButton"] { justify-content: flex-start; background: transparent; border-color: transparent; color: var(--ev-side-muted); min-height: 34px; }
@@ -80,9 +81,9 @@
 .st-key-open_settings [data-testid^="stBaseButton"] { color: var(--ev-side-muted); }
 
 /* ---------- the chat's "..." menu: a compact dropdown ---------- */
-[data-testid="stPopoverBody"]:has([class*="st-key-pin_"]) { padding: 6px; width: 190px; min-width: 190px; border-radius: 8px; box-shadow: 0 8px 24px rgba(20, 20, 18, 0.18); }
+[data-testid="stPopoverBody"]:has([class*="st-key-pin_"]) { padding: 6px; width: 190px; min-width: 190px; border-radius: 14px; box-shadow: 0 8px 24px rgba(20, 20, 18, 0.18); }
 [data-testid="stPopoverBody"]:has([class*="st-key-pin_"]) [data-testid="stVerticalBlock"] { gap: 2px; }
-[data-testid="stPopoverBody"]:has([class*="st-key-pin_"]) [data-testid^="stBaseButton"] { justify-content: flex-start; min-height: 34px; padding: 4px 10px; border-radius: 6px; }
+[data-testid="stPopoverBody"]:has([class*="st-key-pin_"]) [data-testid^="stBaseButton"] { justify-content: flex-start; min-height: 34px; padding: 4px 10px; border-radius: 10px; }
 [data-testid="stPopoverBody"]:has([class*="st-key-pin_"]) [data-testid^="stBaseButton"] > div { justify-content: flex-start; }
 
 /* ---------- page heading: chat title, summary, export ---------- */
@@ -91,10 +92,10 @@
 .head p { margin: 6px 0 0; font-size: 13px; color: var(--ev-muted); }
 
 /* ---------- the log: one numbered row per question ---------- */
-.st-key-log { background: var(--ev-panel); border: 1px solid var(--ev-line); border-radius: 8px; overflow: hidden; gap: 0; }
+.st-key-log { background: var(--ev-panel); border: 1px solid var(--ev-line); border-radius: 18px; overflow: hidden; gap: 0; }
 .log-head { display: grid; grid-template-columns: 4% 47% 49%; padding: 8px 24px; background: var(--ev-head); font-size: 12px; font-weight: 600; color: var(--ev-muted); }
 [data-testid="stMain"] [class*="st-key-row_q"], .st-key-row_new { padding: 20px 24px; border-top: 1px solid var(--ev-line); }
-.st-key-row_new { background: var(--ev-panel); border: 1px solid var(--ev-line); border-radius: 8px; margin-top: 12px; }
+.st-key-row_new { background: var(--ev-panel); border: 1px solid var(--ev-line); border-radius: 18px; margin-top: 12px; }
 .idx { font-family: var(--ev-display); font-weight: 800; font-size: 24px; line-height: 1.1; color: var(--ev-brand); }
 .idx.next { font-size: 19px; color: var(--ev-muted); padding-left: 6px; }
 .qq { margin: 0 0 4px; font-family: var(--ev-display); font-weight: 700; font-size: 19px; line-height: 1.3; color: var(--ev-ink); }
@@ -105,35 +106,42 @@
 /* what the documents say: file and page, then the quote with the cited sentence highlighted */
 [class*="st-key-srcrow_"] { flex-wrap: nowrap !important; }
 [class*="st-key-srcrow_"] [data-testid^="stBaseButton"] { min-height: 24px; padding: 0 2px; color: var(--ev-brand); text-decoration: underline; }
-[class*="st-key-quote_"] { background: var(--ev-quote); border-radius: 6px; padding: 10px 12px; margin-bottom: 6px; }
+[class*="st-key-quote_"] { background: var(--ev-quote); border-radius: 12px; padding: 10px 12px; margin-bottom: 6px; }
 [class*="st-key-quote_"] p { font-size: 13px !important; line-height: 1.55 !important; color: #3d3a33; margin: 0 !important; }
 [class*="st-key-quote_"] [data-testid="stMarkdown"], [class*="st-key-quote_"] [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; overflow: visible; }
-[class*="st-key-row_q"] [data-testid="stExpander"] details { border-color: var(--ev-line); border-radius: 6px; }
+[class*="st-key-row_q"] [data-testid="stExpander"] details { border-color: var(--ev-line); border-radius: 12px; }
 [class*="st-key-row_q"] [data-testid="stExpander"] summary p { font-size: 12px; color: var(--ev-muted); }
 
 /* ---------- empty state: three steps ---------- */
 .hello h2 { margin: 0.5rem 0 0.25rem; font-family: var(--ev-display); font-size: 24px; font-weight: 700; color: var(--ev-ink); }
 .hello p { margin: 0 0 1rem; color: var(--ev-muted); }
-.st-key-steps { border: 1px solid var(--ev-line); border-radius: 8px; background: var(--ev-panel); overflow: hidden; }
+.st-key-steps { border: 1px solid var(--ev-line); border-radius: 18px; background: var(--ev-panel); overflow: hidden; }
 .st-key-steps > div { flex: 1 1 0; min-width: 200px; }
 [class*="st-key-step_"] { padding: 20px 22px; gap: 6px; height: 100%; }
 .st-key-steps > div + div { border-left: 1px solid var(--ev-line); }
 .step-num { font-family: var(--ev-display); font-weight: 800; font-size: 22px; color: var(--ev-brand); }
-.st-key-starters [data-testid^="stBaseButton"] { border-radius: 6px; }
+.st-key-starters [data-testid^="stBaseButton"] { border-radius: 12px; }
 
 /* ---------- message box pinned to the bottom ---------- */
 .st-key-conversation { min-height: calc(100vh - 16rem); }
 /* sticky goes on Streamlit's wrapper: a sticky child can't leave its parent, and the wrapper is only as tall as the box */
 [data-testid="stLayoutWrapper"]:has(> .st-key-composer) { position: sticky; bottom: 10px; z-index: 5; }
-.st-key-composer { background: var(--ev-panel); border: 1px solid var(--ev-line); border-radius: 8px; padding: 8px 8px 6px; gap: 4px; box-shadow: 0 -8px 16px var(--ev-page, #f3f1ea); }
+.st-key-composer { background: var(--ev-panel); border: 1px solid var(--ev-line); border-radius: 20px; padding: 8px 8px 6px; gap: 4px; box-shadow: 0 -8px 16px var(--ev-page, #f3f1ea); }
 .st-key-ask_row { flex-wrap: nowrap !important; }
 .st-key-ask_row > div:last-child { flex: 1 1 auto; min-width: 0; }
+.st-key-ask_row [data-testid="stChatInput"] > div { border-radius: 14px; }
+div[role="dialog"] { border-radius: 20px; }
+[data-testid="stFileUploaderDropzone"] { border-radius: 14px; }
 .st-key-composer_meta { padding: 0 6px; flex-wrap: nowrap !important; }
 .st-key-composer_meta [data-baseweb="select"] > div { font-size: 13px; }
 .st-key-token_bar [data-testid="stProgress"] > div { margin: 0; }
 
+/* ---------- Jarvis full screen: nothing of the page shows over it ---------- */
+body[data-jarvis="full"] [data-testid="stSidebar"], body[data-jarvis="full"] [data-testid="stSidebarCollapsedControl"],
+body[data-jarvis="full"] [data-testid="stHeader"] { display: none !important; }
+
 /* ---------- source pop-up and tabs ---------- */
-div[role="dialog"] [data-testid="stImage"] img { border: 1px solid var(--ev-line); border-radius: 6px; }
+div[role="dialog"] [data-testid="stImage"] img { border: 1px solid var(--ev-line); border-radius: 12px; }
 [role="tablist"] { gap: 4px; border-bottom: 1px solid var(--ev-line); }
 [data-testid="stTab"] { padding: 8px 12px; color: var(--ev-muted); }
 [data-testid="stTab"][aria-selected="true"] { color: var(--ev-brand); font-weight: 600; }
@@ -145,6 +153,7 @@ div[role="dialog"] [data-testid="stImage"] img { border: 1px solid var(--ev-line
   [class*="st-key-row_q"] [data-testid="stColumn"]:first-child, .st-key-row_new [data-testid="stColumn"]:first-child { flex: 0 0 28px !important; min-width: 28px !important; }
   [class*="st-key-row_q"] [data-testid="stColumn"]:nth-child(2), .st-key-row_new [data-testid="stColumn"]:nth-child(2) { flex: 1 1 0 !important; min-width: 0 !important; }
   .log-head { display: none; }
+  .st-key-composer_meta { flex-wrap: wrap !important; row-gap: 6px; }
   [data-testid="stMain"] [class*="st-key-row_q"], .st-key-row_new { padding: 16px; }
   .st-key-steps > div + div { border-left: 0; border-top: 1px solid var(--ev-line); }
 }

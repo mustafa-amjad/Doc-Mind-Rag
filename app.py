@@ -14,6 +14,7 @@ from docmind.embedder import Embedder
 from docmind.llm import LLM, NOT_FOUND, friendly_error
 from docmind.loader import SUPPORTED_TYPES, fetch_url
 from docmind.files import how_read
+from docmind.jarvis import JARVIS, clip_from_event
 from docmind.pipeline import RAGPipeline
 from docmind.reranker import Reranker
 
@@ -39,7 +40,7 @@ COPY = st.components.v2.component(
     "docmind_copy",
     html='<button type="button" class="copy">Copy</button>',
     css="""
-.copy { height: 32px; padding: 0 10px; border: 1px solid #E3DFD3; border-radius: 6px; background: #fff;
+.copy { height: 32px; padding: 0 12px; border: 1px solid #E3DFD3; border-radius: 10px; background: #fff;
   color: #1C1B18; font: 500 13px 'Public Sans', system-ui, sans-serif; cursor: pointer; }
 .copy:hover { border-color: #C2410C; color: #C2410C; }
 .copy:focus-visible { outline: 2px solid #0B5D45; outline-offset: 2px; }
@@ -454,6 +455,11 @@ def render_composer(chat_id: int | None, has_files: bool, next_number: int):
                                   key="model_choice", label_visibility="collapsed", width=210,
                                   help="Groq model that writes the answers. The list comes live from Groq.")
             llm.model = chosen
+            if st.button("Talk", key="open_jarvis", icon=":material/smart_toy:",
+                         help="Hands-free voice conversation: talk, hear the answer, talk again"):
+                st.session_state.jarvis_open = True
+                st.session_state.jarvis_view = {"turn": 0, "status": "idle"}
+                st.rerun()
             st.toggle("Read aloud", key="read_aloud", help="Read every answer aloud. Answers to spoken questions "
                                                            "are always read aloud.")
             window = next((m["context_window"] for m in models if m["id"] == chosen), None)
@@ -881,6 +887,42 @@ with chat_area:
                         st.rerun()
 submitted = render_composer(chat_id_now, pipeline.is_ready, asked + 1)
 
+
+# ----- Jarvis: a spoken clip from voice mode is transcribed here, then answered like any other question -----
+def jarvis_update(status: str, **fields) -> None:
+    """Tell the Jarvis view what to show and say next (a new turn number makes it act once)."""
+    jv = st.session_state.jarvis_view
+    jv.update(fields, status=status, turn=jv.get("turn", 0) + 1)
+
+
+if st.session_state.get("jarvis_open"):
+    jv_state = st.session_state.setdefault("jarvis_view", {"turn": 0, "status": "idle"})
+    voice_event = JARVIS(data=jv_state, key="jarvis", height=1,
+                         on_utterance_change=lambda: None, on_end_change=lambda: None)
+    if voice_event.end:
+        st.session_state.jarvis_open = False
+        st.rerun()
+    utterance = voice_event.utterance
+    if utterance and utterance.get("id") != jv_state.get("last_id"):
+        jv_state["last_id"] = utterance.get("id")
+        clip = clip_from_event(utterance)
+        if not pipeline.is_ready:
+            jarvis_update("error", error="Add a file to this chat first, then ask.")
+            st.rerun()
+        try:
+            heard = voice.transcribe(st.session_state.llm.client, clip, "voice.wav") if clip else ""
+        except Exception as error:  # API problem: say it in the voice view, keep listening
+            jarvis_update("error", error=friendly_error(error))
+            st.rerun()
+        if not heard:
+            jarvis_update("not_heard")
+            st.rerun()
+        jarvis_update("heard", heard=heard)  # the transcript shows at once; the answer follows
+        st.session_state.pending_question = heard
+        st.session_state.pending_voice = True
+        st.rerun()
+
+
 # ----- a spoken question: Whisper turns it into text, shown as the user's message -----
 spoken = getattr(submitted, "audio", None) if submitted else None
 transcript = ""
@@ -940,6 +982,9 @@ if question and st.session_state.chat_id:
                     result = pipeline.ask(question, use_hybrid, use_rerank, top_k, history, **scope_kwargs)
                 except Exception as error:  # API key, rate limit, network... show it, keep the chat usable
                     st.error(friendly_error(error), icon=":material/error:")
+                    if asked_by_voice and st.session_state.get("jarvis_open"):
+                        jarvis_update("error", error=friendly_error(error))
+                        st.rerun()
                     st.stop()  # nothing is saved, so the user can simply ask again
     if not st.session_state.messages:  # first question names the chat
         db.rename_chat(chat_id, user_id, shorten(question, 40))
@@ -961,5 +1006,12 @@ if question and st.session_state.chat_id:
     if usage:
         st.session_state.setdefault("context_usage", {})[chat_id] = usage
     if asked_by_voice or st.session_state.get("read_aloud"):  # talk back: spoken question -> spoken answer
-        queue_speech(len(st.session_state.messages) - 1, result["answer"])
+        if asked_by_voice and st.session_state.get("jarvis_open"):  # Jarvis reads it aloud and listens again
+            sources = result["sources"]
+            cited = cited_numbers(result["answer"], sources)
+            first = sources[cited[0] - 1] if cited else None
+            jarvis_update("answer", answer=voice.speech_text(result["answer"]), speak=voice.speech_text(result["answer"]),
+                          source=f"{first['source']}, page {first['page']}" if first else "")
+        else:
+            queue_speech(len(st.session_state.messages) - 1, result["answer"])
     st.rerun()  # redraw so the sidebar (recent order) and the documents panel update

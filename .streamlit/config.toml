@@ -6,8 +6,8 @@ font = "'Public Sans':https://fonts.googleapis.com/css2?family=Public+Sans:wght@
 headingFont = "'Schibsted Grotesk':https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;700;800&display=swap"
 codeFont = "'Geist Mono':https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap"
 baseFontSize = 15
-baseRadius = "6px"
-buttonRadius = "6px"
+baseRadius = "12px"
+buttonRadius = "10px"
 showWidgetBorder = true
 showSidebarBorder = false
 linkUnderline = false
