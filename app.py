@@ -1,8 +1,8 @@
 """DocMind: Streamlit UI with login, saved chats, pinned chats and chat memory.
-Layout: chats on the left, the conversation in the middle, the chat's documents on the right.
+Layout ("Evidence Log"): an emerald sidebar with the chats and this chat's documents, and a numbered list of
+questions where each answer sits next to the passages it came from.
 Run with:  streamlit run app.py"""
-import base64  # embeds the logo's lens and spark as images
-import html  # escapes the username in the account row
+import html  # escapes user text placed inside st.html
 import re  # used to clean whitespace in snippets
 import shutil  # deletes a chat's saved index folder
 from pathlib import Path  # builds file paths that work on Windows and Mac
@@ -32,26 +32,31 @@ SUGGESTIONS = [  # one-click starter questions shown after indexing
     "What are the key findings?",
     "List important dates, figures and names",
 ]
-USER_AVATAR = ":material/person:"
-ASSISTANT_AVATAR = ":material/description:"
-SPOKEN = ":small[:gray[:material/mic: Spoken · transcribed by Whisper]]"
-# The DocMind wordmark: "Doc" speaks from a chat bubble and its "o" is a magnifying glass that finds the line;
-# the "i" in Mind carries an idea spark. Built from the app's own font, so it stays sharp at any size.
-# st.html drops inline <svg>, so the lens and the spark are small SVG images (data URIs).
-def _svg_image(css_class: str, view_box: str, drawing: str) -> str:
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view_box}">{drawing}</svg>'
-    return f'<img class="{css_class}" alt="" src="data:image/svg+xml;base64,{base64.b64encode(svg.encode()).decode()}">'
+WORDMARK = '<span class="ev-word">Doc<span>Mind</span></span>'  # "Mind" is peach in the sidebar, orange elsewhere
 
-
-_LENS_O = _svg_image("dm-lens", "0 0 26 26",
-                     '<circle cx="10" cy="10" r="8.2" fill="none" stroke="#FAFAF7" stroke-width="3.8"/>'
-                     '<rect x="5.2" y="8.4" width="9.6" height="3.2" rx="1.6" fill="#E8692B"/>'
-                     '<path d="M16.4 16.4 22.5 22.5" stroke="#E8692B" stroke-width="4.2" stroke-linecap="round"/>')
-_SPARK_I = '<span class="dm-i">ı' + _svg_image(
-    "dm-spark", "0 0 10 10", '<path d="M5 0C5.6 3.4 6.6 4.4 10 5 6.6 5.6 5.6 6.6 5 10 4.4 6.6 3.4 5.6 0 5 3.4 4.4 4.4 '
-                             '3.4 5 0z" fill="#E8692B"/>') + '</span>'
-WORDMARK = (f'<span class="dm-word" role="img" aria-label="DocMind"><span class="dm-bubble">D{_LENS_O}c</span>'
-            f'<span class="dm-mind">M{_SPARK_I}nd</span></span>')
+# Copies an answer to the clipboard. A tiny component because Streamlit has no copy button for plain text.
+COPY = st.components.v2.component(
+    "docmind_copy",
+    html='<button type="button" class="copy">Copy</button>',
+    css="""
+.copy { height: 32px; padding: 0 10px; border: 1px solid #E3DFD3; border-radius: 6px; background: #fff;
+  color: #1C1B18; font: 500 13px 'Public Sans', system-ui, sans-serif; cursor: pointer; }
+.copy:hover { border-color: #C2410C; color: #C2410C; }
+.copy:focus-visible { outline: 2px solid #0B5D45; outline-offset: 2px; }
+""",
+    js="""
+export default function (component) {
+  const { data, parentElement } = component
+  const button = parentElement.querySelector("button")
+  if (!button || !data) return
+  button.onclick = async () => {
+    try { await navigator.clipboard.writeText(data.text || ""); button.textContent = "Copied" }
+    catch (error) { button.textContent = "Copy failed" }
+    setTimeout(() => { button.textContent = "Copy" }, 1500)
+  }
+}
+""",
+)
 
 # Reads answers aloud with the browser's own speech voice (no API call). Each request has an id, so an
 # answer is spoken once, not again on every rerun; "Listen" sends a new id to hear it again.
@@ -132,27 +137,67 @@ def answer_markdown(text: str) -> str:
     return re.sub(r"\s*\[(\d+)\]", r" :green-badge[\1]", text)
 
 
-def render_answer(message: dict, index: int, question: str = "") -> None:
-    """One saved answer: status badge, text with citation badges, source buttons (open the page), details."""
+def quote_excerpt(text: str, sentences: list[str], limit: int = 320) -> str:
+    """A short quote from the passage that starts at the first cited sentence, so the highlight is visible."""
+    flat = re.sub(r"\s+", " ", text).strip()
+    start = 0
+    for sentence in sentences:
+        found = flat.find(re.sub(r"\s+", " ", sentence).strip())
+        if found >= 0:
+            start = found
+            break
+    excerpt = flat[start:]
+    return shorten(excerpt, limit)
+
+
+def render_evidence(message: dict, index: int) -> None:
+    """Right half of a row: what the documents say, one quote per cited source, each with an Open link."""
     sources, content = message.get("sources", []), message["content"]
     numbers = cited_numbers(content, sources)
-    if content.strip() == NOT_FOUND:
-        st.badge("Not in your documents", color="gray")
-    elif numbers:
-        files = len({sources[n - 1]["source"] for n in numbers})
-        st.badge(f"Cited from {files} source{'s' if files > 1 else ''}", icon=":material/check:", color="green")
-    st.markdown(answer_markdown(content))
-    with st.container(horizontal=True, gap="small", vertical_alignment="center"):
-        for n in numbers:
-            src = sources[n - 1]
-            if st.button(f"{n} · {src['source']} · p.{src['page']}", key=f"cite_{index}_{n}",
-                         icon=":material/description:", help="Open the page with the cited sentence highlighted"):
+    shown = numbers or ([1] if sources else [])  # not found: show the closest passage, labelled as such
+    if not shown:
+        st.caption("No passage matched this question.")
+        return
+    for n in shown:
+        src = sources[n - 1]
+        where = f"{src['source']}, page {src['page']}" + (" (scan, OCR)" if src.get("ocr") else "")
+        with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"srcrow_{index}_{n}"):
+            label = where if numbers else f"Closest passage · {where}"
+            st.markdown(f":small[:gray[{md_escape(label)}]]")
+            st.space("stretch")
+            if st.button("Open", key=f"cite_{index}_{n}", type="tertiary",
+                         help="Open the page with the cited sentence highlighted"):
                 source_dialog(index, n)
-        if st.button("Listen", key=f"listen_{index}", type="tertiary", icon=":material/volume_up:",
-                     help="Read this answer aloud"):
+        sentences = evidence.pick_sentences(src["text"], content) if numbers else []
+        with st.container(key=f"quote_{index}_{n}"):
+            st.markdown(readable_passage(quote_excerpt(src["text"], sentences), sentences))
+    with st.expander("How this was found", icon=":material/manage_search:"):
+        render_answer_extras(sources, message.get("meta", ""), message.get("searched", ""))
+
+
+def render_answer_text(message: dict, index: int) -> None:
+    """Middle of a row: the answer (or "Not in the documents."), then Listen and Copy."""
+    content = message["content"]
+    if content.strip() == NOT_FOUND:
+        st.markdown(":orange[**Not in the documents.**] I couldn't find that in the files ticked for this chat.")
+    else:
+        st.markdown(answer_markdown(content))
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"acts_{index}"):
+        if st.button("Listen", key=f"listen_{index}", help="Read this answer aloud"):
             queue_speech(index, content, again=True)
-    if sources:
-        render_answer_extras(sources, message.get("meta", ""), message.get("searched", ""), question)
+        COPY(data={"text": re.sub(r"\s*\[\d+\]", "", content)}, key=f"copy_{index}")
+
+
+def render_question(question: str, spoken: bool) -> None:
+    """The question, set as the row's heading."""
+    st.html(f'<p class="qq">{html.escape(question)}</p>'
+            + ('<p class="asked">Asked by voice</p>' if spoken else ""))
+
+
+def row_columns(key: str):
+    """One numbered row of the log: #, question and answer, what the documents say."""
+    with st.container(key=key):
+        return st.columns([0.45, 5.6, 5], gap="medium")
 
 
 @st.cache_data(show_spinner=False, max_entries=64)
@@ -222,12 +267,13 @@ def source_dialog(message_index: int, number: int) -> None:
 
 
 def render_answer_extras(sources: list[dict], meta: str, searched: str = "", question: str = "") -> None:
-    """Timing, the rewritten search and every passage used (collapsed)."""
+    """Timing, the rewritten search and every passage used, with its re-rank score."""
     details = md_escape(meta)
     if searched and searched.strip().lower() != question.strip().lower():  # memory rewrote the question
         details += f"  \nSearched for: “{md_escape(shorten(searched, 120))}”"
     st.caption(details)
-    with st.expander(f"Passages used ({len(sources)})", icon=":material/format_quote:"):
+    if sources:
+        st.caption(f"Passages used ({len(sources)})")
         for number, src in enumerate(sources, start=1):
             with st.container(border=True):
                 with st.container(horizontal=True, vertical_alignment="center", gap="small"):
@@ -284,18 +330,7 @@ def short_model(model_id: str) -> str:
     return model_id.split("/")[-1]
 
 
-# ====================== documents (right panel) ======================
-def file_icon(name: str) -> str:
-    suffix = Path(name).suffix.lower()
-    if suffix == ".pdf":
-        return ":material/picture_as_pdf:"
-    if suffix in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}:
-        return ":material/image:"
-    if suffix in {".html", ".htm"}:
-        return ":material/language:"
-    return ":material/description:"
-
-
+# ====================== documents (sidebar) ======================
 def file_rows(chunks: list[dict]) -> list[dict]:
     """One row per indexed file: pages, passages and how it was read."""
     rows = {}
@@ -307,58 +342,47 @@ def file_rows(chunks: list[dict]) -> list[dict]:
              "read_as": how_read(chunks, r["name"])} for r in rows.values()]
 
 
-TAG_COLORS = {"Text": "gray", "Table": "blue", "Picture": "violet", "OCR": "orange"}
-
-
-def last_cited_files(messages: list[dict]) -> set[str]:
-    """Files the newest answer cites (their cards get an emerald outline)."""
-    for message in reversed(messages):
-        if message["role"] == "assistant":
-            sources = message.get("sources", [])
-            return {sources[n - 1]["source"] for n in cited_numbers(message["content"], sources)}
-    return set()
-
-
-def render_documents_panel(pipeline: RAGPipeline, chat_id: int | None, messages: list[dict]) -> None:
-    """Right panel: this chat's documents as a grid of cards. Untick a card to leave it out of answers."""
-    with st.container(key="docs_panel"):
-        st.html('<p class="panel-title">Documents</p>')
+def render_sidebar_documents(pipeline: RAGPipeline, chat_id: int | None) -> None:
+    """This chat's files as ticks: untick one to leave it out of answers. Then the Add button."""
+    with st.container(key="side_docs"):
+        st.html('<p class="side-label">Documents in this chat</p>')
         if not pipeline.is_ready:
-            st.caption("No documents in this chat yet. Upload files or add a link below "
-                       "(or use the + in the message box).")
-        else:
-            rows = file_rows(pipeline.chunks)
-            stats = st.session_state.stats or pipeline.stats()
-            st.caption(f"{len(rows)} file{'s' if len(rows) != 1 else ''} · {stats['pages']} pages · "
-                       f"{stats['chunks']} passages")
-            cited = last_cited_files(messages)
-            with st.container(horizontal=True, gap="small", key="doc_grid"):
-                for number, row in enumerate(rows):
-                    with st.container(border=True, key=f"dcard_{number}" + ("_cited" if row["name"] in cited else "")):
-                        st.markdown(f"{file_icon(row['name'])} **{md_escape(shorten(row['name'], 40))}**")
-                        st.caption(f"{row['pages']} page{'s' if row['pages'] != 1 else ''} · "
-                                   f"{row['passages']} passage{'s' if row['passages'] != 1 else ''}")
-                        with st.container(horizontal=True, gap="xxsmall"):
-                            for tag in row["read_as"]:
-                                st.badge(tag, color=TAG_COLORS.get(tag, "gray"))
-                        st.checkbox("Use in answers", value=True, key=f"use_{chat_id}_{row['name']}",
-                                    help="Untick to leave this file out of the search (a filter applied inside "
-                                         "both searches).")
-        with st.form(f"add_form_{chat_id}", border=False, clear_on_submit=True):
-            uploads = st.file_uploader("Upload files", type=SUPPORTED_TYPES, accept_multiple_files=True,
-                                       label_visibility="collapsed",
-                                       help="PDF, Word, text, Markdown, HTML or an image (PNG, JPG, WEBP, BMP, GIF, TIFF)")
-            link = st.text_input("Add a link", placeholder="Or paste a web page or PDF link",
-                                 label_visibility="collapsed")
-            if st.form_submit_button("Add to chat", icon=":material/upload_file:", width="stretch", type="primary"):
-                if uploads:
-                    st.session_state.pending_uploads = [(f.name, f.getvalue()) for f in uploads]
-                if link.strip():
-                    st.session_state.pending_link = link.strip()
-                if not uploads and not link.strip():
-                    st.toast("Choose a file or paste a link first.", icon=":material/upload_file:")
+            st.caption("No files yet.")
+        for row in file_rows(pipeline.chunks) if pipeline.is_ready else []:
+            st.checkbox(shorten(row["name"], 34), value=True, key=f"use_{chat_id}_{row['name']}")  # untick: left out
+        if st.button("Add files or a link", key="add_files", width="stretch"):
+            add_files_dialog()
         for warning in st.session_state.get("ingest_warnings", []):  # e.g. vision model unavailable
             st.warning(warning, icon=":material/warning:")
+
+
+@st.dialog("Add files or a link")
+def add_files_dialog() -> None:
+    """Upload files or paste a link, with the reading options for scans and charts."""
+    prefs = st.session_state.prefs
+    ocr_ready = ocr.is_available()
+    with st.form("add_form", border=False, clear_on_submit=True):
+        uploads = st.file_uploader("Files", type=SUPPORTED_TYPES, accept_multiple_files=True,
+                                   help="PDF, Word, text, Markdown, HTML or an image (PNG, JPG, WEBP, BMP, GIF, TIFF)")
+        link = st.text_input("Or a link", placeholder="A web page or PDF link")
+        read_scans = st.toggle("Read scans and images", value=prefs["ocr"] and ocr_ready, disabled=not ocr_ready,
+                               help=f"Reads scanned PDF pages, image files, and the words inside charts and "
+                                    f"screenshots in PDF and Word files. Slower; up to {config.MAX_OCR_PAGES} scanned "
+                                    f"pages and {config.MAX_IMAGES_PER_FILE} pictures per file.")
+        describe = st.toggle("Describe charts with AI", value=prefs["describe"],
+                             help=f"Sends each picture to the Groq vision model ({config.VISION_MODEL}) and indexes "
+                                  f"its description, so questions about charts and diagrams can be answered. Up to "
+                                  f"{config.MAX_VISION_IMAGES} pictures per file; uses API quota.")
+        if st.form_submit_button("Add to chat", type="primary", width="stretch"):
+            prefs["ocr"], prefs["describe"] = read_scans, describe  # also used for files sent with the + button
+            if not uploads and not link.strip():
+                st.warning("Choose a file or paste a link first.")
+                return
+            if uploads:
+                st.session_state.pending_uploads = [(f.name, f.getvalue()) for f in uploads]
+            if link.strip():
+                st.session_state.pending_link = link.strip()
+            st.rerun()
 
 
 def search_scope(pipeline: RAGPipeline, chat_id: int | None) -> list[str]:
@@ -373,8 +397,9 @@ def add_files_to_chat(files: list[tuple[str, bytes]]) -> None:
     """Read files into this chat (with the reading options from the sidebar), save them, report back."""
     pipeline: RAGPipeline = st.session_state.pipeline
     user_id = st.session_state.user["id"]
-    use_ocr = st.session_state.get("opt_ocr", ocr.is_available()) and ocr.is_available()
-    describe = st.session_state.get("opt_describe", False)
+    prefs = st.session_state.prefs
+    use_ocr = prefs["ocr"] and ocr.is_available()
+    describe = prefs["describe"]
     st.session_state.stats = pipeline.ingest(files, append=True, ocr=use_ocr, describe_images=describe)
     if st.session_state.chat_id is None:  # first save: create the chat now
         st.session_state.chat_id = db.create_chat(user_id, Path(files[0][0]).stem[:40] or DEFAULT_TITLE)
@@ -398,8 +423,8 @@ def welcome() -> None:
     """Empty chat: what DocMind does, in three steps."""
     st.html('<div class="hello"><h2>Ask your documents</h2>'
             '<p>Answers come only from your files, and every answer shows the page it came from.</p></div>')
-    steps = [("1", "Add files", "Upload PDFs, Word files, text or images in the Documents panel on the right, "
-                                "or paste a link. The + in the message box works too."),
+    steps = [("1", "Add files", "Use Add files or a link in the sidebar for PDFs, Word files, text, images or a "
+                                "web page. The + in the message box works too."),
              ("2", "Ask a question", "Follow-up questions keep their context."),
              ("3", "Check the source", "Click a source under an answer to open its page, sentence highlighted.")]
     with st.container(horizontal=True, gap=None, key="steps"):
@@ -410,12 +435,14 @@ def welcome() -> None:
                 st.caption(text)
 
 
-def render_composer(chat_id: int | None, has_files: bool):
-    """Message box (attach files with the +, speak with the mic) and, under it, the model picker,
-    the read-aloud switch and token use."""
+def render_composer(chat_id: int | None, has_files: bool, next_number: int):
+    """Message box, numbered as the next row of the log (attach files with the +, speak with the mic), and
+    under it the model picker, the read-aloud switch and token use."""
     with st.container(key="composer"):
-        value = st.chat_input("Ask about your documents, or tap the mic" if has_files else "Attach files with +, then ask",
-                              accept_file="multiple", file_type=SUPPORTED_TYPES, accept_audio=True, key="ask_box")
+        with st.container(horizontal=True, vertical_alignment="center", gap="small", key="ask_row"):
+            st.html(f'<span class="idx next">{next_number}</span>', width="content")
+            value = st.chat_input("Ask the next question, or tap the mic" if has_files else "Attach files with +, then ask",
+                                  accept_file="multiple", file_type=SUPPORTED_TYPES, accept_audio=True, key="ask_box")
         SPEAKER(data=st.session_state.get("speak"), key="speaker", height=1)
         llm = st.session_state.llm
         models = answer_models(llm.client) or [{"id": llm.model, "context_window": None}]
@@ -625,7 +652,8 @@ def delete_all_chats(user_id: int) -> int:
     return len(chats)
 
 
-DEFAULT_PREFS = {"hybrid": True, "rerank": True, "memory": True, "top_k": config.FINAL_K}
+DEFAULT_PREFS = {"hybrid": True, "rerank": True, "memory": True, "top_k": config.FINAL_K,
+                 "ocr": ocr.is_available(), "describe": False}  # reading options for new files
 
 
 @st.dialog("Settings", width="medium")
@@ -762,30 +790,20 @@ pipeline: RAGPipeline = st.session_state.pipeline
 if "prefs" not in st.session_state:
     st.session_state.prefs = dict(DEFAULT_PREFS)
 prefs = st.session_state.prefs
+for pref_key, pref_value in DEFAULT_PREFS.items():  # sessions from before a setting existed
+    prefs.setdefault(pref_key, pref_value)
 use_hybrid, use_rerank, use_memory, top_k = prefs["hybrid"], prefs["rerank"], prefs["memory"], prefs["top_k"]
 mode = ("Hybrid" if use_hybrid else "Vector") + (" + re-rank" if use_rerank else "")
 flash = st.session_state.pop("flash", None)
 if flash:
     st.toast(flash, icon=":material/check_circle:")
 
-# ====================== left sidebar: logo, reading options, chats, account ======================
+# ====================== sidebar: logo, chats, this chat's documents, account ======================
 with st.sidebar:
     st.html(f'<div class="brand">{WORDMARK}</div>')
-    if st.button("New chat", icon=":material/edit_square:", width="stretch", key="new_chat", type="primary"):
+    if st.button("New chat", width="stretch", key="new_chat", type="primary"):
         new_chat()
         st.rerun()
-
-    with st.container(key="reading_options"):
-        st.html('<p class="side-label">When reading files</p>')
-        ocr_ready = ocr.is_available()
-        st.toggle("Read scans and images", value=ocr_ready, disabled=not ocr_ready, key="opt_ocr",
-                  help=f"Reads scanned PDF pages, image files, and the words inside charts and screenshots "
-                       f"in PDF and Word files. Slower; up to {config.MAX_OCR_PAGES} scanned pages and "
-                       f"{config.MAX_IMAGES_PER_FILE} pictures per file.")
-        st.toggle("Describe charts with AI", value=False, key="opt_describe",
-                  help=f"Sends each picture to the Groq vision model ({config.VISION_MODEL}) and indexes its "
-                       f"description, so questions about charts and diagrams can be answered. Up to "
-                       f"{config.MAX_VISION_IMAGES} pictures per file; uses API quota.")
 
     chats = db.list_chats(user_id)
     pinned = [c for c in chats if c["pinned"]]
@@ -795,50 +813,73 @@ with st.sidebar:
             st.html('<p class="side-label">Pinned</p>')
             for item in pinned:
                 chat_row(item, item["id"] == st.session_state.chat_id, user_id)
-        st.html('<p class="side-label">Recents</p>')
+        st.html('<p class="side-label">Chats</p>')
         if not recent and not pinned:
             st.caption("Your chats will appear here.")
         for item in recent:
             chat_row(item, item["id"] == st.session_state.chat_id, user_id)
 
+    render_sidebar_documents(pipeline, st.session_state.chat_id)
+
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key="account"):
         name = user["username"]
-        st.html(f'<div class="who"><span class="avatar">{html.escape(name[:1].upper())}</span>'
-                f'<span class="who-text"><b>{html.escape(name)}</b><small>{PLAN}</small></span></div>')
+        st.html(f'<div class="who"><span class="who-text"><b>{html.escape(name)}</b>'
+                f'<small>{PLAN}</small></span></div>')
         if st.button("", icon=":material/settings:", type="tertiary", key="open_settings", help="Settings"):
             settings_dialog()
 
-# ====================== center: conversation  |  right: documents ======================
+# ====================== main: title, the numbered log of questions, the message box ======================
 messages = st.session_state.messages
-center, right = st.container(key="workspace").columns([2.6, 1.15], gap="large")  # stacks on narrow screens (CSS)
-with right:
-    render_documents_panel(pipeline, st.session_state.chat_id, messages)
+chat_id_now = st.session_state.chat_id
+title = next((c["title"] for c in chats if c["id"] == chat_id_now), DEFAULT_TITLE)
+asked = sum(1 for m in messages if m["role"] == "user")
+cited_total = sum(len(cited_numbers(m["content"], m.get("sources", []))) for m in messages if m["role"] == "assistant")
+used_now = (st.session_state.get("context_usage") or {}).get(chat_id_now)
 
-with center:
-    chat_area = st.container(key="conversation")
-    with chat_area:
-        if not messages and not pipeline.is_ready:
-            welcome()
-        previous_user_question = ""
-        for index, message in enumerate(messages):  # redraw history on every rerun
-            is_user = message["role"] == "user"
-            with st.chat_message(message["role"], avatar=USER_AVATAR if is_user else ASSISTANT_AVATAR):
-                if is_user:
-                    st.markdown(f"**{md_escape(message['content'])}**")
-                    if (st.session_state.chat_id, index) in st.session_state.get("voice_msgs", set()):
-                        st.markdown(SPOKEN)
-                    previous_user_question = message["content"]
-                else:
-                    render_answer(message, index, previous_user_question)
-        if pipeline.is_ready and not messages:  # empty chat with files -> offer starters
-            with st.container(key="starters"):
-                st.caption("Try asking")
-                with st.container(horizontal=True, gap="small"):
-                    for suggestion in SUGGESTIONS:
-                        if st.button(suggestion, icon=":material/arrow_outward:", icon_position="right"):
-                            st.session_state.pending_question = suggestion  # picked up on the next run
-                            st.rerun()
-    submitted = render_composer(st.session_state.chat_id, pipeline.is_ready)
+with st.container(horizontal=True, vertical_alignment="bottom", gap="medium", key="page_head"):
+    summary = (f"{asked} question{'s' if asked != 1 else ''}, {cited_total} passage{'s' if cited_total != 1 else ''} cited"
+               if messages else ("Ready for your first question" if pipeline.is_ready else "Add a file to start"))
+    if messages and used_now:  # tokens the last answer sent to the model
+        summary += f", {used_now['prompt_tokens']:,} tokens used"
+    st.html(f'<div class="head"><h1>{html.escape(title)}</h1><p>{html.escape(summary)}</p></div>')
+    st.space("stretch")
+    if messages:
+        st.download_button("Export as Markdown", data=chat_to_markdown(title, messages), file_name="docmind_chat.md",
+                           mime="text/markdown", key="export_md")
+
+chat_area = st.container(key="conversation")
+with chat_area:
+    if not messages and not pipeline.is_ready:
+        welcome()
+    if messages:
+        with st.container(key="log"):
+            st.html('<div class="log-head"><span>#</span><span>Question and answer</span>'
+                    '<span>What the documents say</span></div>')
+            number = 0
+            for index, message in enumerate(messages):  # each question with the answer that follows it
+                if message["role"] != "user":
+                    continue
+                number += 1
+                answer_index = index + 1 if index + 1 < len(messages) and messages[index + 1]["role"] == "assistant" else None
+                spoken_q = (chat_id_now, index) in st.session_state.get("voice_msgs", set())
+                num_col, qa_col, ev_col = row_columns(f"row_q{index}")
+                num_col.html(f'<span class="idx">{number}</span>')
+                with qa_col:
+                    render_question(message["content"], spoken_q)
+                    if answer_index is not None:
+                        render_answer_text(messages[answer_index], answer_index)
+                if answer_index is not None:
+                    with ev_col:
+                        render_evidence(messages[answer_index], answer_index)
+    if pipeline.is_ready and not messages:  # empty chat with files -> offer starters
+        with st.container(key="starters"):
+            st.caption("Try asking")
+            with st.container(horizontal=True, gap="small"):
+                for suggestion in SUGGESTIONS:
+                    if st.button(suggestion, icon=":material/arrow_outward:", icon_position="right"):
+                        st.session_state.pending_question = suggestion  # picked up on the next run
+                        st.rerun()
+submitted = render_composer(chat_id_now, pipeline.is_ready, asked + 1)
 
 # ----- a spoken question: Whisper turns it into text, shown as the user's message -----
 spoken = getattr(submitted, "audio", None) if submitted else None
@@ -862,7 +903,7 @@ link = st.session_state.pop("pending_link", None)
 if attached or uploaded or link:
     with chat_area:
         with st.spinner("Reading your files..." + (" Scans and images take a little longer."
-                                                   if st.session_state.get("opt_ocr") else "")):
+                                                   if prefs["ocr"] else "")):
             try:
                 files = [(f.name, f.getvalue()) for f in attached] + uploaded
                 if link:
@@ -890,11 +931,10 @@ if question and st.session_state.chat_id:
     scope = search_scope(pipeline, chat_id)
     scope_kwargs = {"sources": scope} if scope else {}  # only passed when files were unticked
     with chat_area:
-        with st.chat_message("user", avatar=USER_AVATAR):
-            st.markdown(f"**{md_escape(question)}**")
-            if asked_by_voice:
-                st.markdown(SPOKEN)
-        with st.chat_message("assistant", avatar=ASSISTANT_AVATAR):
+        num_col, qa_col, _ = row_columns("row_new")  # the new question shows at once, in the log's style
+        num_col.html(f'<span class="idx">{asked + 1}</span>')
+        with qa_col:
+            render_question(question, asked_by_voice)
             with st.spinner("Searching your files..."):
                 try:
                     result = pipeline.ask(question, use_hybrid, use_rerank, top_k, history, **scope_kwargs)

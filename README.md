@@ -91,8 +91,9 @@ flowchart LR
 - Users can only see their own chats (every query is scoped by user id)
 
 **Interface** (Streamlit app)
-- Three panes: chats on the left (reading options, Pinned / Recents with a "..." menu to pin, rename, export or delete, and the account row), the conversation in the middle, the chat's documents as a grid of cards on the right
-- Attach files with the **+** in the message box (or add a link on the right). Under the box: a **model picker** (the answer models Groq offers, listed live) and the **tokens** the last answer used out of the model's context window
+- An emerald sidebar with the chats (Pinned and Chats, each with a "..." menu to pin, rename, export or delete), this chat's documents with a tick to leave a file out of answers, **Add files or a link** (with the options to read scans and describe charts) and the account row
+- The conversation is a numbered log: each row has the question and the answer, with **Listen** and **Copy**, and beside it what the documents say: the quoted passage with the cited sentence highlighted and an **Open** link to the page. The heading counts questions, cited passages and tokens, and **Export as Markdown** saves the chat
+- Attach files with the **+** in the message box (or use **Add files or a link** in the sidebar). Under the box: a **model picker** (the answer models Groq offers, listed live) and the **tokens** the last answer used out of the model's context window
 - Click a source under an answer to open the page in a pop-up with the cited sentence highlighted
 - **Voice:** tap the mic in the message box and ask out loud. Whisper on Groq (`whisper-large-v3-turbo`) transcribes it, the transcript appears as your message (tagged "Spoken"), and the answer is read back with the browser's speech voice. Turn on **Read aloud** to hear every answer, or press **Listen** under any answer
 - Ivory, emerald and orange theme (`.streamlit/config.toml` + `assets/docmind.css`), Material icons, one-click starter questions
@@ -198,7 +199,7 @@ Accounts, chats and indexes are stored in the `docmind-data` volume, so they sur
 ## How to Use
 
 1. Create an account and log in.
-2. Attach files with the **+** in the message box (or paste a link in the Documents panel on the right) and ask a question in the same message.
+2. Attach files with the **+** in the message box (or paste a link with **Add files or a link** in the sidebar) and ask a question in the same message.
 3. Ask follow-ups. Questions like "what about for gift cards?" work.
 4. Click a source under an answer to see the page with the cited sentence highlighted; open **Passages used** for every passage.
 5. Pin important chats, start a **New chat** for other documents, switch any time from the sidebar.
