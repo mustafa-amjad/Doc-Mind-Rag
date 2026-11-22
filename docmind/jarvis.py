@@ -7,10 +7,22 @@ its own speech voice and listens again; talking while it speaks stops it.
 """
 import base64
 import binascii
+import re
 
 import streamlit as st
 
 MAX_CLIP_BYTES = 2_000_000  # about a minute of 16 kHz mono WAV; the browser stops a clip at 25 seconds
+
+
+STOP_WORDS = {"stop", "stop it", "stop talking", "stop please", "please stop", "ok stop", "okay stop", "stop stop",
+              "be quiet", "quiet", "shut up", "enough", "that's enough", "thats enough", "that is enough",
+              "cancel", "never mind", "nevermind", "pause", "hold on", "wait", "thank you stop", "thanks stop"}
+
+
+def is_stop_command(text: str) -> bool:
+    """True when the user only said 'stop' (or a short way of saying it), not a new question."""
+    words = " ".join(re.sub(r"[^\w\s']", " ", text.lower()).split())
+    return words in STOP_WORDS or (words.startswith("stop") and len(words.split()) <= 3)
 
 
 def clip_from_event(event) -> bytes:
@@ -84,8 +96,8 @@ header { width: 100%; display: flex; align-items: center; gap: 4px; }
 .ib { width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--muted);
   display: inline-flex; align-items: center; justify-content: center; }
 .ib:hover { color: var(--ink); background: rgba(255, 255, 255, 0.06); }
-.middle { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; }
-.ring { position: relative; width: 240px; height: 240px; }
+.middle { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; width: 100%; padding-top: 2vh; }
+.ring { position: relative; width: 240px; height: 240px; flex: none; }
 .bar { position: absolute; left: 119px; top: 0; width: 2px; height: 120px; transform-origin: 1px 120px; }
 .bar i { position: absolute; left: 0; bottom: 78px; width: 2px; border-radius: 1px; background: var(--ring);
   transform-origin: 50% 100%; transition: transform 90ms linear; }
@@ -98,14 +110,22 @@ header { width: 100%; display: flex; align-items: center; gap: 4px; }
   justify-content: center; color: var(--ink); }
 .ring .robot svg { width: 58px; height: 58px; stroke-width: 1.6; }
 .robot .eye, .robot .tip { fill: var(--ring); stroke: none; }
-.label { margin: 28px 0 14px; font-size: 13px; color: var(--ring); }
-.line { max-width: 760px; min-height: 130px; text-align: center; }
+.label { margin: 24px 0 12px; font-size: 13px; color: var(--ring); flex: none; }
+.line { position: relative; width: 100%; max-width: 780px; flex: 1 1 auto; min-height: 0; overflow-y: auto; text-align: center;
+  padding: 8px 16px 32px; box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line) transparent; overscroll-behavior: contain;
+  -webkit-mask-image: linear-gradient(transparent, #000 16px, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(transparent, #000 16px, #000 calc(100% - 28px), transparent); }
 .text { margin: 0; font-family: Saira, system-ui, sans-serif; font-size: 30px; line-height: 1.4; }
 .text .later { color: var(--dim); }
+.text .s { border-radius: 8px; padding: 1px 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone;
+  transition: color 0.2s ease, background-color 0.2s ease; }
+.text .s.done { color: var(--muted); }
+.text .s.now { color: var(--ink); background: color-mix(in srgb, var(--ring) 20%, transparent); }
+.text .s.later { color: var(--dim); }
 .text .w { opacity: 0.15; transition: opacity 0.25s ease; }
 .text .w.on { opacity: 1; }
 .sub { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
-footer { display: flex; flex-direction: column; align-items: center; }
+footer { flex: none; display: flex; flex-direction: column; align-items: center; padding-top: 12px; }
 .controls { display: flex; align-items: center; gap: 14px; }
 .mute { width: 52px; height: 52px; border: 1px solid var(--line); border-radius: 50%; background: transparent; color: var(--ink);
   display: inline-flex; align-items: center; justify-content: center; }
@@ -205,6 +225,37 @@ function setup(root) {
     $(".sub").textContent = sub || ""
     $(".mline").textContent = (text || "") + (later ? " " + later : "")
   }
+  S.userScrolledAt = 0
+  const line = $(".line")
+  ;["wheel", "touchstart", "pointerdown", "keydown"].forEach(ev => line.addEventListener(ev, () => { S.userScrolledAt = Date.now() }, { passive: true }))
+  S.follow = (el) => {  // keep the spoken sentence in view, unless the user is scrolling by hand
+    if (!el || Date.now() - S.userScrolledAt < 4000) return
+    const target = Math.max(0, el.offsetTop - line.clientHeight / 2 + el.offsetHeight / 2)
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { line.scrollTop = target; return }
+    const from = line.scrollTop, started = performance.now(), touched = S.userScrolledAt
+    const step = (now) => {  // our own short glide, so a wheel or touch by the user always wins at once
+      if (S.userScrolledAt !== touched) return
+      const t = Math.min(1, (now - started) / 300)
+      line.scrollTop = from + (target - from) * (1 - Math.pow(1 - t, 3))
+      if (t < 1) requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  }
+  S.sentencesView = (label, all, now, sub) => {  // said = grey, being said = highlighted, still to say = dim
+    $(".label").textContent = label; $(".mlabel").textContent = label
+    const text = $(".text"); text.textContent = ""
+    let current = null
+    all.forEach((sentence, i) => {
+      const span = document.createElement("span")
+      span.className = "s " + (i < now ? "done" : i === now ? "now" : "later")
+      span.textContent = sentence.trim() + " "
+      text.appendChild(span)
+      if (i === now) current = span
+    })
+    $(".sub").textContent = sub || ""
+    $(".mline").textContent = (all[now] || all[all.length - 1] || "").trim()
+    if (current) S.follow(current)
+  }
   S.reveal = (text, label) => {  // the transcript: each word appears in turn, like live captions
     $(".label").textContent = label; $(".mlabel").textContent = label
     const line = $(".text"); line.textContent = ""
@@ -232,17 +283,19 @@ function setup(root) {
   S.speak = (text, sub, done) => {
     S.stopSpeaking()
     const synth = window.speechSynthesis
-    if (!synth || !text) { S.show("Answer", text, sub); done(); return }
-    const all = text.match(/[^.!?]+[.!?]*\s*/g) || [text]  // a sentence at a time: Chrome cuts off long ones
+    // a sentence at a time (Chrome cuts off long ones); a sentence ends at . ! or ? followed by a space, so $6.95 stays whole
+    const all = text ? text.split(/(?<=[.!?])\s+/).filter(Boolean) : []
+    S.spoken = { all, sub }
+    if (!synth || !text) { S.sentencesView("Answer", all, all.length, sub); done(); return }
     S.sentences = all.slice()
+    S.userScrolledAt = 0; line.scrollTop = 0
     const voices = synth.getVoices(), english = voices.filter(v => /^en/i.test(v.lang))
     const voice = english.find(v => /natural|online|google|samantha|aria|jenny/i.test(v.name)) || english[0] || null
     const next = () => {
       if (S.state !== "speaking") return
       const sentence = S.sentences.shift()
       if (!sentence) { done(); return }
-      const said = all.length - S.sentences.length  // what is said so far is bright, the rest is dimmed
-      S.show("Speaking", all.slice(0, said).join("").trim(), sub, all.slice(said).join("").trim())
+      S.sentencesView("Speaking", all, all.length - S.sentences.length - 1, sub)
       const u = new SpeechSynthesisUtterance(sentence.trim())
       if (voice) { u.voice = voice; u.lang = voice.lang } else u.lang = "en-US"
       u.onend = next; u.onerror = next
@@ -252,7 +305,10 @@ function setup(root) {
   }
   S.finishClip = () => {
     const chunks = S.chunks; S.chunks = []
-    if (S.speechMs < MIN_SPEECH_MS || !chunks.length) { S.listen(); return }
+    const interrupted = S.interrupted; S.interrupted = false
+    if (!chunks.length || S.speechMs < (interrupted ? 120 : MIN_SPEECH_MS)) {  // a word that cut it off is likely "stop"
+      S.listen(interrupted ? "Stopped. Ask whenever you're ready." : undefined); return
+    }
     S.setState("thinking")
     S.show("Transcribing", "…", "")
     if (S.send) S.send("utterance", { id: Date.now(), wav: wav(chunks, S.rate) })
@@ -300,7 +356,7 @@ function setup(root) {
         S.level = S.muted ? 0 : rms
         if (S.muted) return
         const speaking = S.state === "speaking"
-        const loud = rms > Math.max(speaking ? 0.04 : 0.015, S.floor * (speaking ? 5 : 3))
+        const loud = rms > Math.max(speaking ? 0.028 : 0.015, S.floor * (speaking ? 4 : 3))
         if (!loud && S.state !== "recording") S.floor = S.floor * 0.97 + rms * 0.03  // follow the room's noise
         if (S.state === "recording") {
           S.chunks.push(data); S.clipMs += stepMs
@@ -312,7 +368,7 @@ function setup(root) {
         if (S.state !== "listening" && !speaking) return
         S.loud = loud ? S.loud + 1 : 0
         if (S.loud >= START_STEPS) {  // someone is talking: start a clip (and stop reading aloud)
-          if (speaking) S.stopSpeaking()
+          if (speaking) { S.stopSpeaking(); S.interrupted = true }
           S.setState("recording"); S.show("Listening", "…", "")
           S.chunks = S.preroll.slice(); S.preroll = []; S.speechMs = START_STEPS * stepMs
           S.clipMs = S.chunks.length * stepMs; S.quiet = 0; S.loud = 0
@@ -349,7 +405,12 @@ export default function (component) {
     S.reveal(data.heard, "Searching your files")
   } else if (data.status === "answer") {
     S.setState("speaking")
-    S.speak(data.speak, data.source ? "From " + data.source : "", () => S.listen())
+    S.speak(data.speak, data.source ? "From " + data.source : "", () => {  // keep the answer on screen, listen again
+      S.setState("listening"); S.loud = 0
+      S.sentencesView(S.muted ? "Microphone off" : "Listening", S.spoken.all, S.spoken.all.length, "Ask your next question, or say stop.")
+    })
+  } else if (data.status === "stopped") {
+    S.listen("Stopped. Ask whenever you're ready.")
   } else if (data.status === "not_heard") {
     S.listen("I didn't catch that. Try again a little closer to the microphone.")
   } else if (data.status === "error") {

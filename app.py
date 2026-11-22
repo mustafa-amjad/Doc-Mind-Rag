@@ -14,7 +14,7 @@ from docmind.embedder import Embedder
 from docmind.llm import LLM, NOT_FOUND, friendly_error
 from docmind.loader import SUPPORTED_TYPES, fetch_url
 from docmind.files import how_read
-from docmind.jarvis import JARVIS, clip_from_event
+from docmind.jarvis import JARVIS, clip_from_event, is_stop_command
 from docmind.pipeline import RAGPipeline
 from docmind.reranker import Reranker
 
@@ -916,6 +916,9 @@ if st.session_state.get("jarvis_open"):
             st.rerun()
         if not heard:
             jarvis_update("not_heard")
+            st.rerun()
+        if is_stop_command(heard):  # "stop" while it spoke: it already went quiet, so just listen again
+            jarvis_update("stopped")
             st.rerun()
         jarvis_update("heard", heard=heard)  # the transcript shows at once; the answer follows
         st.session_state.pending_question = heard
