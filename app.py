@@ -87,6 +87,44 @@ export default function (component) {
 """,
 )
 
+# Small page behaviours CSS can't do alone (styles in assets/docmind.css, "Component polish"):
+# the message box floats with a shadow only while there is content under it, and "/" jumps to it.
+POLISH = st.components.v2.component(
+    "docmind_polish",
+    html="<span hidden></span>",
+    js="""
+export default function () {
+  if (window.__docmindPolish) return
+  window.__docmindPolish = true
+  const scroller = () => {
+    const main = document.querySelector('[data-testid="stMain"]')
+    return main && main.scrollHeight > main.clientHeight + 2 ? main : document.scrollingElement
+  }
+  let queued = false
+  const check = () => {
+    if (queued) return
+    queued = true
+    requestAnimationFrame(() => {
+      queued = false
+      const box = scroller()
+      document.body.dataset.evBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 24 ? "1" : "0"
+    })
+  }
+  document.addEventListener("scroll", check, true)
+  window.addEventListener("resize", check)
+  setInterval(check, 1500)  // answers arrive without a scroll event
+  check()
+  document.addEventListener("keydown", event => {
+    const active = document.activeElement
+    const typing = active && (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable)
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || typing) return
+    const ask = document.querySelector('[data-testid="stChatInputTextArea"]')
+    if (ask) { event.preventDefault(); ask.focus() }
+  })
+}
+""",
+)
+
 
 def queue_speech(index: int, text: str, again: bool = False) -> None:
     """Read this answer aloud on the next draw of the speaker."""
@@ -445,6 +483,7 @@ def render_composer(chat_id: int | None, has_files: bool, next_number: int):
             value = st.chat_input("Ask the next question, or tap the mic" if has_files else "Attach files with +, then ask",
                                   accept_file="multiple", file_type=SUPPORTED_TYPES, accept_audio=True, key="ask_box")
         SPEAKER(data=st.session_state.get("speak"), key="speaker", height=1)
+        POLISH(key="polish", height=1)
         llm = st.session_state.llm
         models = answer_models(llm.client) or [{"id": llm.model, "context_window": None}]
         ids = [m["id"] for m in models]
