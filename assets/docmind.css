@@ -92,9 +92,9 @@
 .head p { margin: 6px 0 0; font-size: 13px; color: var(--ev-muted); }
 
 /* ---------- the log: one numbered row per question ---------- */
-.st-key-log { background: var(--ev-panel); border: 1px solid var(--ev-line); border-radius: 18px; overflow: hidden; gap: 0; }
+.st-key-log, .st-key-sources_log { background: var(--ev-panel); border: 1px solid var(--ev-line); border-radius: 18px; overflow: hidden; gap: 0; }
 .log-head { display: grid; grid-template-columns: 4% 47% 49%; padding: 8px 24px; background: var(--ev-head); font-size: 12px; font-weight: 600; color: var(--ev-muted); }
-[data-testid="stMain"] [class*="st-key-row_q"], .st-key-row_new { padding: 20px 24px; border-top: 1px solid var(--ev-line); }
+[data-testid="stMain"] [class*="st-key-row_q"], [data-testid="stMain"] [class*="st-key-row_s"], .st-key-row_new { padding: 20px 24px; border-top: 1px solid var(--ev-line); }
 .st-key-row_new { background: var(--ev-panel); border: 1px solid var(--ev-line); border-radius: 18px; margin-top: 12px; }
 .idx { font-family: var(--ev-display); font-weight: 800; font-size: 24px; line-height: 1.1; color: var(--ev-brand); }
 .idx.next { font-size: 19px; color: var(--ev-muted); padding-left: 6px; }
@@ -278,15 +278,54 @@ div[role="dialog"] { border-radius: 22px; box-shadow: 0 24px 60px -20px rgba(28,
 [data-testid="stTab"]:hover { background: var(--ev-hover); color: var(--ev-ink); }
 .st-key-token_bar [data-testid="stProgress"] > div > div { border-radius: 4px; }
 
+/* ---------- Chat / Sources tabs: a two-way switch above the log ---------- */
+.st-key-view_tab [role="tablist"]:has([data-testid="stTab"]) { display: inline-flex; width: fit-content !important; flex: none; gap: 4px; padding: 4px; margin-bottom: 12px;
+  background: var(--ev-head); border: 1px solid var(--ev-line); border-radius: 14px; }
+.st-key-view_tab [data-testid="stTab"] { border-radius: 10px; padding: 7px 16px; min-height: 0; color: var(--ev-muted); font-weight: 500; }
+.st-key-view_tab [data-testid="stTab"]:hover { background: rgba(255, 255, 255, 0.6); color: var(--ev-ink); }
+.st-key-view_tab [data-testid="stTab"][aria-selected="true"] { background: var(--ev-panel); color: var(--ev-brand); font-weight: 600;
+  box-shadow: 0 1px 2px rgba(28, 27, 24, 0.08), 0 4px 10px -6px rgba(28, 27, 24, 0.25); }
+.st-key-view_tab [data-testid="stTab"] > div:not([data-testid]) { display: none; }  /* Streamlit's underline; the white pill marks the tab */
+.log-head.two { grid-template-columns: 4% 96%; }
+.st-key-view_tab [role="tablist"]:has([data-testid="stTab"]) { margin-bottom: 0; }
+.st-key-view_tab > div:has(> [role="tablist"]) { width: fit-content; margin-bottom: 12px; }
+
+/* ---------- Chat tab: the sources as short references under each answer ---------- */
+[class*="st-key-refs_"] { margin-top: 10px; flex-wrap: wrap !important; row-gap: 6px; }
+.refs-label { font-size: 12px; font-weight: 600; color: var(--ev-muted); margin-right: 4px; }
+[class*="st-key-refs_"] [data-testid^="stBaseButton"] { min-height: 28px; padding: 2px 10px; border-radius: 999px;
+  background: var(--ev-quote); border: 1px solid #ece6d6; color: var(--ev-ink); }
+[class*="st-key-refs_"] [data-testid^="stBaseButton"] p { font-size: 12.5px; }
+[class*="st-key-refs_"] [data-testid^="stBaseButton"]:hover:not(:disabled) { background: var(--ev-mint); border-color: #b9d6c9; color: var(--ev-brand); }
+
+/* ---------- Sources tab: the answer a reference pointed to is marked ---------- */
+[data-testid="stMain"] [class*="st-key-row_s"][class*="_focus"] { background: #fff8ec; }
+[class*="st-key-row_s"] [data-testid="stExpander"] summary p { font-size: 12px; color: var(--ev-muted); }
+
+/* ---------- the chat's ⋮ button: a small rounded square, clear on hover ---------- */
+[class*="st-key-menu_"] [data-testid="stPopoverButton"] { width: 30px; height: 30px; min-height: 30px; padding: 0; border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); color: #fff;
+  display: grid; place-items: center; transition: background-color 0.15s ease, border-color 0.15s ease; }
+[class*="st-key-menu_"] [data-testid="stPopoverButton"]:hover { background: rgba(255, 255, 255, 0.18); border-color: rgba(255, 255, 255, 0.3); color: #fff; }
+[class*="st-key-menu_"] [data-testid="stPopoverButton"][aria-expanded="true"] { background: var(--ev-panel); color: var(--ev-brand); border-color: var(--ev-panel); }
+[class*="st-key-menu_"] [data-testid="stPopoverButton"]:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(246, 180, 138, 0.55); }
+[data-testid="stSidebar"] [class*="st-key-row_"] { align-items: center; padding-right: 4px; }
+
 /* ---------- narrow screens: the evidence goes under the answer ---------- */
 @media (max-width: 900px) {
-  [class*="st-key-row_q"] [data-testid="stHorizontalBlock"], .st-key-row_new [data-testid="stHorizontalBlock"] { flex-wrap: wrap; row-gap: 12px; }
-  [class*="st-key-row_q"] [data-testid="stColumn"]:last-child, .st-key-row_new [data-testid="stColumn"]:last-child { flex: 1 1 100% !important; min-width: 100% !important; }
-  [class*="st-key-row_q"] [data-testid="stColumn"]:first-child, .st-key-row_new [data-testid="stColumn"]:first-child { flex: 0 0 28px !important; min-width: 28px !important; }
-  [class*="st-key-row_q"] [data-testid="stColumn"]:nth-child(2), .st-key-row_new [data-testid="stColumn"]:nth-child(2) { flex: 1 1 0 !important; min-width: 0 !important; }
+  [class*="st-key-row_s"] [data-testid="stHorizontalBlock"] { flex-wrap: wrap; row-gap: 12px; }
+  [class*="st-key-row_s"] [data-testid="stColumn"]:last-child { flex: 1 1 100% !important; min-width: 100% !important; }
+  [class*="st-key-row_q"] [data-testid="stHorizontalBlock"], .st-key-row_new [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; }
+  [class*="st-key-row_q"] [data-testid="stColumn"]:first-child, [class*="st-key-row_s"] [data-testid="stColumn"]:first-child,
+  .st-key-row_new [data-testid="stColumn"]:first-child { flex: 0 0 28px !important; min-width: 28px !important; }
+  [class*="st-key-row_q"] [data-testid="stColumn"]:nth-child(2), [class*="st-key-row_s"] [data-testid="stColumn"]:nth-child(2),
+  .st-key-row_new [data-testid="stColumn"]:nth-child(2) { flex: 1 1 0 !important; min-width: 0 !important; }
   .log-head { display: none; }
   .st-key-composer_meta { flex-wrap: wrap !important; row-gap: 6px; }
-  [data-testid="stMain"] [class*="st-key-row_q"], .st-key-row_new { padding: 16px; }
+  .st-key-composer_meta [data-testid="stTooltipIcon"] { display: none; }  /* hover help doesn't work on touch */
+  .st-key-composer_meta [data-testid="stElementContainer"]:has([data-testid="stSelectbox"]) { width: 140px !important; flex: 0 0 140px; }
+  .st-key-composer_meta [data-testid="stElementContainer"]:has([data-testid="stSpace"]) { display: none; }
+  [data-testid="stMain"] [class*="st-key-row_q"], [data-testid="stMain"] [class*="st-key-row_s"], .st-key-row_new { padding: 16px; }
   .st-key-steps > div + div { border-left: 0; border-top: 1px solid var(--ev-line); }
 }
 @media (prefers-reduced-motion: reduce) {

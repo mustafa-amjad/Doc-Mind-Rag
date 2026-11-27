@@ -108,10 +108,17 @@ export default function () {
       queued = false
       const box = scroller()
       document.body.dataset.evBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 24 ? "1" : "0"
+      const focused = document.querySelector('[class*="st-key-row_s"][class*="_focus"]')  // a reference was clicked
+      if (focused && !focused.dataset.evSeen) {
+        focused.dataset.evSeen = "1"
+        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        focused.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" })
+      }
     })
   }
   document.addEventListener("scroll", check, true)
   window.addEventListener("resize", check)
+  new MutationObserver(check).observe(document.body, { childList: true, subtree: true })
   setInterval(check, 1500)  // answers arrive without a scroll event
   check()
   document.addEventListener("keydown", event => {
@@ -233,10 +240,36 @@ def render_question(question: str, spoken: bool) -> None:
             + ('<p class="asked">Asked by voice</p>' if spoken else ""))
 
 
-def row_columns(key: str):
-    """One numbered row of the log: #, question and answer, what the documents say."""
+def row_columns(key: str, with_evidence: bool = True):
+    """One numbered row of the log: #, question and answer, and (Sources tab) what the documents say."""
     with st.container(key=key):
-        return st.columns([0.45, 5.6, 5], gap="medium")
+        return st.columns([0.45, 5.6, 5] if with_evidence else [0.45, 10.6], gap="medium")
+
+
+CHAT_TAB, SOURCES_TAB = ":material/forum: Chat", ":material/menu_book: Sources"
+
+
+def show_in_sources(index: int) -> None:
+    """A reference chip was clicked: open the Sources tab at that answer (runs before the rerun)."""
+    st.session_state.view_tab = SOURCES_TAB
+    st.session_state.source_focus = index
+
+
+def render_references(message: dict, index: int) -> None:
+    """Chat tab: only short references (file and page); the passages themselves live in the Sources tab."""
+    sources, content = message.get("sources", []), message["content"]
+    numbers = cited_numbers(content, sources)
+    shown = numbers or ([1] if sources else [])
+    if not shown:
+        return
+    with st.container(horizontal=True, gap="xsmall", vertical_alignment="center", key=f"refs_{index}"):
+        st.html('<span class="refs-label">Sources</span>', width="content")
+        for n in shown:
+            src = sources[n - 1]
+            label = f"{n} · {shorten(Path(src['source']).stem, 28)}, p. {src['page']}" if numbers \
+                else f"Closest · {shorten(Path(src['source']).stem, 28)}, p. {src['page']}"
+            st.button(label, key=f"ref_{index}_{n}", type="tertiary", on_click=show_in_sources, args=(index,),
+                      help="See the quoted passage in the Sources tab")
 
 
 @st.cache_data(show_spinner=False, max_entries=64)
@@ -490,28 +523,28 @@ def render_composer(chat_id: int | None, has_files: bool, next_number: int):
         if llm.model not in ids:
             ids.insert(0, llm.model)
         with st.container(horizontal=True, vertical_alignment="center", gap="small", key="composer_meta"):
-            chosen = st.selectbox("Model", ids, index=ids.index(llm.model), format_func=short_model,
-                                  key="model_choice", label_visibility="collapsed", width=210,
-                                  help="Groq model that writes the answers. The list comes live from Groq.")
-            llm.model = chosen
-            if st.button("Talk", key="open_jarvis", icon=":material/smart_toy:",
-                         help="Hands-free voice conversation: talk, hear the answer, talk again"):
-                st.session_state.jarvis_open = True
-                st.session_state.jarvis_view = {"turn": 0, "status": "idle"}
-                st.rerun()
             st.toggle("Read aloud", key="read_aloud", help="Read every answer aloud. Answers to spoken questions "
                                                            "are always read aloud.")
+            st.space("stretch")  # everything about the model sits together on the right
+            chosen = st.selectbox("Model", ids, index=ids.index(llm.model), format_func=short_model,
+                                  key="model_choice", label_visibility="collapsed", width=190,
+                                  help="Groq model that writes the answers. The list comes live from Groq.")
+            llm.model = chosen
             window = next((m["context_window"] for m in models if m["id"] == chosen), None)
             used = (st.session_state.get("context_usage") or {}).get(chat_id)
             tokens = used["prompt_tokens"] if used else 0
-            st.space("stretch")
             text = f"{tokens:,} / {window:,} tokens" if window else f"{tokens:,} tokens"
             st.markdown(f":small[:gray[:material/memory: {text}]]", width="content",
                         help="Tokens the last answer sent to the model (rules, passages found and recent chat), "
                              "out of the model's context window.")
             if window:
-                with st.container(width=90, key="token_bar"):
+                with st.container(width=70, key="token_bar"):
                     st.progress(min(tokens / window, 1.0))
+            if st.button("Talk", key="open_jarvis", icon=":material/smart_toy:",
+                         help="Hands-free voice conversation: talk, hear the answer, talk again"):
+                st.session_state.jarvis_open = True
+                st.session_state.jarvis_view = {"turn": 0, "status": "idle"}
+                st.rerun()
     return value
 
 
@@ -524,6 +557,8 @@ def new_chat() -> None:
     """Blank chat. Nothing is saved to the database until the user uploads or asks something."""
     st.session_state.chat_id = None
     st.session_state.messages = []
+    st.session_state.go_chat = True  # a new chat opens on the Chat tab
+    st.session_state.pop("source_focus", None)
     st.session_state.pipeline = fresh_pipeline()
     st.session_state.stats = None
     st.session_state.confirm_delete = None
@@ -538,6 +573,8 @@ def open_chat(chat_id: int) -> None:
         return
     st.session_state.chat_id = chat_id
     st.session_state.messages = db.get_messages(chat_id, user_id)
+    st.session_state.go_chat = True  # another chat opens on the Chat tab
+    st.session_state.pop("source_focus", None)
     pipeline = fresh_pipeline()
     folder = index_folder(user_id, chat_id)
     st.session_state.stats = pipeline.load(folder) if (folder / "chunks.json").exists() else None
@@ -672,7 +709,7 @@ def chat_row(chat: dict, active: bool, user_id: int) -> None:
                      type="secondary" if active else "tertiary"):
             open_chat(chat_id)
             st.rerun()
-        with st.popover("", icon=":material/more_horiz:", type="tertiary", key=f"menu_{chat_id}"):
+        with st.popover("", icon=":material/more_vert:", type="tertiary", key=f"menu_{chat_id}"):
             if st.button("Unpin" if chat["pinned"] else "Pin", key=f"pin_{chat_id}", type="tertiary", width="stretch",
                          icon=":material/keep_off:" if chat["pinned"] else ":material/keep:"):
                 db.set_pinned(chat_id, user_id, not chat["pinned"])
@@ -893,27 +930,44 @@ with st.container(horizontal=True, vertical_alignment="bottom", gap="medium", ke
                            mime="text/markdown", key="export_md")
 
 chat_area = st.container(key="conversation")
+log_area = chat_area  # where a new question shows while it is answered
 with chat_area:
     if not messages and not pipeline.is_ready:
         welcome()
     if messages:
-        with st.container(key="log"):
-            st.html('<div class="log-head"><span>#</span><span>Question and answer</span>'
-                    '<span>What the documents say</span></div>')
-            number = 0
-            for index, message in enumerate(messages):  # each question with the answer that follows it
-                if message["role"] != "user":
-                    continue
-                number += 1
+        if st.session_state.pop("go_chat", False):  # a new answer just arrived: show it in the Chat tab
+            st.session_state.view_tab = CHAT_TAB
+        chat_tab, sources_tab = st.tabs([CHAT_TAB, SOURCES_TAB], key="view_tab", on_change="rerun")
+        focus = st.session_state.get("source_focus")
+        rows = []  # (number, question index, answer index or None, asked by voice)
+        for index, message in enumerate(messages):  # each question with the answer that follows it
+            if message["role"] == "user":
                 answer_index = index + 1 if index + 1 < len(messages) and messages[index + 1]["role"] == "assistant" else None
-                spoken_q = (chat_id_now, index) in st.session_state.get("voice_msgs", set())
-                num_col, qa_col, ev_col = row_columns(f"row_q{index}")
-                num_col.html(f'<span class="idx">{number}</span>')
-                with qa_col:
-                    render_question(message["content"], spoken_q)
-                    if answer_index is not None:
-                        render_answer_text(messages[answer_index], answer_index)
-                if answer_index is not None:
+                rows.append((len(rows) + 1, index, answer_index, (chat_id_now, index) in st.session_state.get("voice_msgs", set())))
+        if chat_tab.open is not False:  # the conversation: questions and answers, sources only as references
+            log_area = chat_tab
+            with chat_tab, st.container(key="log"):
+                st.html('<div class="log-head two"><span>#</span><span>Question and answer</span></div>')
+                for number, index, answer_index, spoken_q in rows:
+                    num_col, qa_col = row_columns(f"row_q{index}", with_evidence=False)
+                    num_col.html(f'<span class="idx">{number}</span>')
+                    with qa_col:
+                        render_question(messages[index]["content"], spoken_q)
+                        if answer_index is not None:
+                            render_answer_text(messages[answer_index], answer_index)
+                            render_references(messages[answer_index], answer_index)
+        if sources_tab.open:  # every answer's passages, quoted and highlighted, with the page one click away
+            with sources_tab, st.container(key="sources_log"):
+                st.html('<div class="log-head"><span>#</span><span>Question</span>'
+                        '<span>What the documents say</span></div>')
+                for number, index, answer_index, spoken_q in rows:
+                    if answer_index is None:
+                        continue
+                    num_col, q_col, ev_col = row_columns(f"row_s{index}" + ("_focus" if focus == answer_index else ""))
+                    num_col.html(f'<span class="idx">{number}</span>')
+                    with q_col:
+                        render_question(messages[index]["content"], spoken_q)
+                        st.caption(md_escape(shorten(re.sub(r"\s*\[\d+\]|\*\*|__|`|^#+\s*", "", messages[answer_index]["content"]), 180)))
                     with ev_col:
                         render_evidence(messages[answer_index], answer_index)
     if pipeline.is_ready and not messages:  # empty chat with files -> offer starters
@@ -1014,8 +1068,9 @@ if question and st.session_state.chat_id:
     history = [{"role": m["role"], "content": m["content"]} for m in st.session_state.messages] if use_memory else []
     scope = search_scope(pipeline, chat_id)
     scope_kwargs = {"sources": scope} if scope else {}  # only passed when files were unticked
-    with chat_area:
-        num_col, qa_col, _ = row_columns("row_new")  # the new question shows at once, in the log's style
+    st.session_state.go_chat = True  # after the answer, the Chat tab opens on it
+    with log_area:
+        num_col, qa_col = row_columns("row_new", with_evidence=False)  # the new question shows at once
         num_col.html(f'<span class="idx">{asked + 1}</span>')
         with qa_col:
             render_question(question, asked_by_voice)
