@@ -219,8 +219,29 @@ div[role="dialog"] { border-radius: 22px; box-shadow: 0 24px 60px -20px rgba(28,
 [data-testid="stTextInputRootElement"], [data-testid="stChatInput"] > div, [data-testid="stTextArea"] textarea {
   border-radius: 12px; background: var(--ev-panel); transition: border-color 0.15s ease, box-shadow 0.15s ease; }
 [data-testid="stTextInputRootElement"]:focus-within { border-color: #8fbfaa; box-shadow: var(--ev-ring); }
-.st-key-ask_row [data-testid="stChatInput"] > div { background: #faf8f3; border: 1px solid var(--ev-line); }
-.st-key-ask_row [data-testid="stChatInput"] > div:focus-within { background: var(--ev-panel); border-color: #8fbfaa; }
+/* the message box is ONE card: the input line has no box of its own, and everything is shorter */
+.st-key-composer { padding: 4px 8px 4px 12px; gap: 0; }
+.st-key-ask_row [data-testid="stChatInput"] > div { background: transparent; border: 0; box-shadow: none; padding: 6px 4px 6px 6px; min-height: 0; }
+.st-key-ask_row [data-testid="stChatInput"] > div:focus-within { background: transparent; border: 0; box-shadow: none; }
+.st-key-ask_row [data-testid="stChatInputTextArea"] { font-size: 15px; padding: 2px 0; }
+.st-key-ask_row [data-testid="stChatInputSubmitButton"] { width: 30px; height: 30px; }
+.idx.next { font-size: 16px; padding-left: 2px; }
+.st-key-composer_meta { border-top: 1px solid #f0ebe0; padding: 4px 2px 2px; }
+.st-key-composer_meta [data-testid^="stBaseButton"] { min-height: 30px; padding: 0 10px; }
+.st-key-composer_meta [data-testid="stSelectbox"] [role="group"] { min-height: 30px; height: 30px; }
+.st-key-composer_meta [data-testid="stSelectbox"] [role="combobox"] { font-size: 13px; }
+.st-key-composer_meta [data-testid="stCheckbox"] p, .st-key-composer_meta [data-testid="stMarkdownContainer"] p { font-size: 13px; }
+/* first-time hint above Talk (added by the docmind_polish script) */
+.st-key-open_jarvis { position: relative; overflow: visible !important; }
+.talk-hint { position: absolute; right: 0; bottom: calc(100% + 12px); width: 260px; padding: 12px 14px; border-radius: 14px;
+  background: var(--ev-ink); color: #fff; font-size: 13px; line-height: 1.45; box-shadow: var(--ev-float); z-index: 20; }
+.talk-hint::after { content: ""; position: absolute; right: 28px; top: 100%; border: 7px solid transparent; border-top-color: var(--ev-ink); }
+.talk-hint b { display: block; margin-bottom: 2px; font-size: 13.5px; }
+.talk-hint button { margin-top: 8px; height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--ev-peach);
+  color: var(--ev-ink); font: inherit; font-weight: 600; cursor: pointer; }
+.talk-hint button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) { .talk-hint { animation: hintIn 0.2s ease-out; } }
+@keyframes hintIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 [data-testid="stChatInputSubmitButton"] { border-radius: 10px; }
 [data-testid="stFileUploaderDropzone"] { border: 1.5px dashed #b9d6c9; background: #fbfdfb; transition: background-color 0.15s ease, border-color 0.15s ease; }
 [data-testid="stFileUploaderDropzone"]:hover { background: var(--ev-mint); border-color: var(--ev-brand); }
@@ -325,6 +346,9 @@ div[role="dialog"] { border-radius: 22px; box-shadow: 0 24px 60px -20px rgba(28,
   .st-key-composer_meta [data-testid="stTooltipIcon"] { display: none; }  /* hover help doesn't work on touch */
   .st-key-composer_meta [data-testid="stElementContainer"]:has([data-testid="stSelectbox"]) { width: 140px !important; flex: 0 0 140px; }
   .st-key-composer_meta [data-testid="stElementContainer"]:has([data-testid="stSpace"]) { display: none; }
+  .talk-hint { left: 0; right: auto; width: min(260px, calc(100vw - 48px)); }  /* Talk sits on the left on a phone */
+  .talk-hint::after { left: 28px; right: auto; }
+  .st-key-ask_row .idx.next { display: none; }  /* the number costs a line of text on a phone */
   [data-testid="stMain"] [class*="st-key-row_q"], [data-testid="stMain"] [class*="st-key-row_s"], .st-key-row_new { padding: 16px; }
   .st-key-steps > div + div { border-left: 0; border-top: 1px solid var(--ev-line); }
 }

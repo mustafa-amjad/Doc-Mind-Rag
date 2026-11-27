@@ -128,6 +128,23 @@ export default function () {
     const ask = document.querySelector('[data-testid="stChatInputTextArea"]')
     if (ask) { event.preventDefault(); ask.focus() }
   })
+  // First visit: a small note above Talk says what the robot does, once (remembered in this browser)
+  const seen = () => { try { return localStorage.getItem("docmind_talk_hint") === "1" } catch (e) { return true } }
+  const remember = () => { try { localStorage.setItem("docmind_talk_hint", "1") } catch (e) {} }
+  const hint = () => {
+    const talk = document.querySelector(".st-key-open_jarvis")
+    if (!talk || seen() || talk.querySelector(".talk-hint")) return
+    const note = document.createElement("div")
+    note.className = "talk-hint"
+    note.setAttribute("role", "note")
+    note.innerHTML = "<b>Talk to your documents</b>Press the robot and ask out loud. DocMind answers from your files, " +
+      "reads the answer to you, then listens for the next question.<br><button type='button'>Got it</button>"
+    note.querySelector("button").onclick = () => { remember(); note.remove() }
+    talk.querySelector("button").addEventListener("click", remember, { once: true })
+    talk.appendChild(note)
+  }
+  new MutationObserver(hint).observe(document.body, { childList: true, subtree: true })
+  hint()
 }
 """,
 )
@@ -497,7 +514,8 @@ def welcome() -> None:
             '<p>Answers come only from your files, and every answer shows the page it came from.</p></div>')
     steps = [("1", "Add files", "Use Add files or a link in the sidebar for PDFs, Word files, text, images or a "
                                 "web page. The + in the message box works too."),
-             ("2", "Ask a question", "Follow-up questions keep their context."),
+             ("2", "Ask a question", "Type it in the box below, or press Talk to your docs and ask out loud. "
+                                     "Follow-up questions keep their context."),
              ("3", "Check the source", "Click a source under an answer to open its page, sentence highlighted.")]
     with st.container(horizontal=True, gap=None, key="steps"):
         for number, title, text in steps:
@@ -540,8 +558,9 @@ def render_composer(chat_id: int | None, has_files: bool, next_number: int):
             if window:
                 with st.container(width=70, key="token_bar"):
                     st.progress(min(tokens / window, 1.0))
-            if st.button("Talk", key="open_jarvis", icon=":material/smart_toy:",
-                         help="Hands-free voice conversation: talk, hear the answer, talk again"):
+            if st.button("Talk to your docs", key="open_jarvis", icon=":material/smart_toy:",
+                         help="Ask out loud instead of typing. DocMind listens, answers from the files in this chat, "
+                              "reads the answer to you and listens again. Say \"stop\" to interrupt; End closes it."):
                 st.session_state.jarvis_open = True
                 st.session_state.jarvis_view = {"turn": 0, "status": "idle"}
                 st.rerun()
